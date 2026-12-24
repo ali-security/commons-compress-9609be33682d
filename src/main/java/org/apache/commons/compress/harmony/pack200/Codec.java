@@ -18,6 +18,9 @@ package org.apache.commons.compress.harmony.pack200;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
+
+import org.apache.commons.compress.utils.BoundedInputStream;
 
 /**
  * A Codec allows a sequence of bytes to be decoded into integer values (or vice versa).
@@ -78,6 +81,11 @@ public abstract class Codec {
      * UNSIGNED5 = (5,64): Used for small unsigned values.
      */
     public static final BHSDCodec UNSIGNED5 = new BHSDCodec(5, 64);
+
+    /**
+     * The maximum number of values allocated up front for a band read from a stream of unknown length.
+     */
+    private static final int MAX_UNCHECKED_ALLOCATION = 8192;
 
     public int lastBandLength;
 
@@ -145,9 +153,10 @@ public abstract class Codec {
      */
     public int[] decodeInts(final int n, final InputStream in) throws IOException, Pack200Exception {
         lastBandLength = 0;
-        final int[] result = new int[n];
+        int[] result = new int[allocationSize(check(n, in), in)];
         int last = 0;
         for (int i = 0; i < n; i++) {
+            result = ensureCapacity(result, i, n);
             result[i] = last = decode(in, last);
         }
         return result;
@@ -166,13 +175,66 @@ public abstract class Codec {
      */
     public int[] decodeInts(final int n, final InputStream in, final int firstValue)
         throws IOException, Pack200Exception {
-        final int[] result = new int[n + 1];
+        int[] result = new int[allocationSize(check(n, in) + 1, in)];
         result[0] = firstValue;
         int last = firstValue;
         for (int i = 1; i < n + 1; i++) {
+            result = ensureCapacity(result, i, n + 1);
             result[i] = last = decode(in, last);
         }
         return result;
+    }
+
+    /**
+     * Checks that a bounded input stream holds enough bytes to decode {@code n} values, each value taking at least one
+     * byte.
+     *
+     * @param n the number of values to decode
+     * @param in the input stream to read from
+     * @return {@code n}
+     * @throws Pack200Exception if {@code in} is a {@link BoundedInputStream} with fewer than {@code n} bytes remaining
+     */
+    int check(final int n, final InputStream in) throws Pack200Exception {
+        if (in instanceof BoundedInputStream) {
+            final BoundedInputStream bin = (BoundedInputStream) in;
+            final long remaining = bin.getBytesRemaining();
+            if (remaining < 0 || n > remaining) {
+                throw new Pack200Exception(String.format("Can't read beyond end of stream (n = %,d, remaining = %,d)", n,
+                    remaining));
+            }
+        }
+        return n;
+    }
+
+    /**
+     * Gets the number of values to allocate up front for a band of {@code n} values read from {@code in}.
+     * <p>
+     * A {@link BoundedInputStream} has already been checked to hold enough bytes for {@code n} values. For any other
+     * stream the length is unknown, so at most {@value #MAX_UNCHECKED_ALLOCATION} values are allocated up front and the
+     * array grows as values are actually decoded, which keeps a forged count from forcing a huge allocation.
+     * </p>
+     *
+     * @param n the number of values to decode
+     * @param in the input stream to read from
+     * @return the initial array length
+     */
+    static int allocationSize(final int n, final InputStream in) {
+        return in instanceof BoundedInputStream ? n : Math.min(n, MAX_UNCHECKED_ALLOCATION);
+    }
+
+    /**
+     * Ensures that {@code array} can hold a value at {@code index}, growing it up to {@code max} values if needed.
+     *
+     * @param array the array to store into
+     * @param index the index of the next value
+     * @param max the maximum array length
+     * @return {@code array}, or a larger copy of it
+     */
+    static int[] ensureCapacity(final int[] array, final int index, final int max) {
+        if (index < array.length) {
+            return array;
+        }
+        return Arrays.copyOf(array, (int) Math.min(max, Math.max(1L, 2L * array.length)));
     }
 
     /**

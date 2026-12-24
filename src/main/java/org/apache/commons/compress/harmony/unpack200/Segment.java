@@ -423,7 +423,7 @@ public class Segment {
     /**
      * Unpacks a packed stream (either .pack. or .pack.gz) into a corresponding JarOuputStream.
      *
-     * @param in a packed stream.
+     * @param in a packed stream, preferably a {@link org.apache.commons.compress.utils.BoundedInputStream}.
      * @param out output stream.
      * @throws Pack200Exception if there is a problem unpacking
      * @throws IOException if there is a problem with I/O during unpacking
@@ -437,10 +437,9 @@ public class Segment {
     /*
      * Package-private accessors for unpacking stages
      */
-    void unpackRead(InputStream in) throws IOException, Pack200Exception {
-        if (!in.markSupported()) {
-            in = new BufferedInputStream(in);
-        }
+    void unpackRead(final InputStream inputStream) throws IOException, Pack200Exception {
+        @SuppressWarnings("resource")
+        final InputStream in = Pack200UnpackerAdapter.newBoundedInputStream(inputStream);
 
         header = new SegmentHeader(this);
         header.read(in);

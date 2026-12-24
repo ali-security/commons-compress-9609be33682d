@@ -18,6 +18,7 @@ package org.apache.commons.compress.harmony.pack200;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 
 /**
  * A PopulationCodec is a Codec that is well suited to encoding data that shows statistical or repetitive patterns,
@@ -59,7 +60,7 @@ public class PopulationCodec extends Codec {
     @Override
     public int[] decodeInts(final int n, final InputStream in) throws IOException, Pack200Exception {
         lastBandLength = 0;
-        favoured = new int[n]; // there must be <= n values, but probably a lot
+        int[] favouredValues = new int[allocationSize(check(n, in), in)]; // there must be <= n values, but probably a lot
         // less
         int[] result;
         // read table of favorites first
@@ -72,7 +73,8 @@ public class PopulationCodec extends Codec {
             if (k > -1 && (value == smallest || value == last)) {
                 break;
             }
-            favoured[++k] = value;
+            favouredValues = ensureCapacity(favouredValues, ++k, n);
+            favouredValues[k] = value;
             absoluteSmallest = Math.abs(smallest);
             absoluteValue = Math.abs(value);
             if (absoluteSmallest > absoluteValue) {
@@ -107,6 +109,7 @@ public class PopulationCodec extends Codec {
         // read favorites
         lastBandLength += n;
         result = tokenCodec.decodeInts(n, in);
+        favoured = favouredValues.length == n ? favouredValues : Arrays.copyOf(favouredValues, n);
         // read unfavorites
         last = 0;
         for (int i = 0; i < n; i++) {

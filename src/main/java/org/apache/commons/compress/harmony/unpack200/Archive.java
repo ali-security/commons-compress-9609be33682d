@@ -69,7 +69,7 @@ public class Archive {
     public Archive(final String inputFile, final String outputFile) throws FileNotFoundException, IOException {
         this.inputFileName = inputFile;
         this.outputFileName = outputFile;
-        inputStream = new FileInputStream(inputFile);
+        inputStream = Pack200UnpackerAdapter.newBoundedInputStream(new FileInputStream(inputFile));
         outputStream = new JarOutputStream(new BufferedOutputStream(new FileOutputStream(outputFile)));
     }
 
@@ -77,11 +77,12 @@ public class Archive {
      * Creates an Archive with streams for the input and output files. Note: If you use this method then calling
      * {@link #setRemovePackFile(boolean)} will have no effect.
      *
-     * @param inputStream TODO
+     * @param inputStream the input stream, preferably a {@link org.apache.commons.compress.utils.BoundedInputStream}.
+     *        The bound can be the file size.
      * @param outputStream TODO
      */
     public Archive(final InputStream inputStream, final JarOutputStream outputStream) {
-        this.inputStream = inputStream;
+        this.inputStream = Pack200UnpackerAdapter.newBoundedInputStream(inputStream);
         this.outputStream = outputStream;
     }
 

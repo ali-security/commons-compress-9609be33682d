@@ -20,9 +20,12 @@ package org.apache.commons.compress.compressors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -42,8 +45,34 @@ import org.apache.commons.compress.compressors.pack200.Pack200CompressorOutputSt
 import org.apache.commons.compress.compressors.pack200.Pack200Strategy;
 import org.apache.commons.compress.utils.IOUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public final class Pack200TestCase extends AbstractTestCase {
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+    // @formatter:off
+            "bandint_oom.pack",
+            "cpfloat_oom.pack",
+            "cputf8_oom.pack",
+            "favoured_oom.pack",
+            "filebits_oom.pack",
+            "flags_oom.pack",
+            "references_oom.pack",
+            "segment_header_oom.pack",
+            "signatures_oom.pack"
+    // @formatter:on
+    })
+    // Tests of various files that can cause out of memory errors
+    public void testParsingOOM(final String testFileName) throws Exception {
+        final File file = getFile("org/apache/commons/compress/pack/" + testFileName);
+        // A file of known length
+        assertThrows(IOException.class, () -> new Pack200CompressorInputStream(file).close());
+        // A stream of unknown length
+        final byte[] bytes = Files.readAllBytes(file.toPath());
+        assertThrows(IOException.class, () -> new Pack200CompressorInputStream(new ByteArrayInputStream(bytes)).close());
+    }
 
     @Test
     public void testJarUnarchiveAllInMemory() throws Exception {

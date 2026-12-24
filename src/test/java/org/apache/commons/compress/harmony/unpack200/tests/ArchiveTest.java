@@ -19,6 +19,7 @@ package org.apache.commons.compress.harmony.unpack200.tests;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -26,6 +27,10 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Enumeration;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -33,6 +38,8 @@ import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
 
 import org.apache.commons.compress.harmony.unpack200.Archive;
+import org.apache.commons.compress.harmony.unpack200.Segment;
+import org.apache.commons.compress.utils.BoundedInputStream;
 
 import junit.framework.TestCase;
 
@@ -193,6 +200,31 @@ public class ArchiveTest extends TestCase {
         archive.unpack();
     }
 
+
+    // Tests of various files that can cause out of memory errors
+    public void testParsingOOMBounded() throws Exception {
+        file = File.createTempFile("oom", ".jar");
+        for (final String testFileName : SegmentTest.OOM_FILE_NAMES) {
+            final URL url = Segment.class.getResource("/org/apache/commons/compress/pack/" + testFileName);
+            final Path path = Paths.get(url.toURI());
+            try (InputStream fileStream = Files.newInputStream(path);
+                    InputStream in = new BoundedInputStream(new BufferedInputStream(fileStream), Files.size(path));
+                    JarOutputStream out = new JarOutputStream(new ByteArrayOutputStream())) {
+                SegmentTest.assertUnpackFails(testFileName, () -> new Archive(in, out).unpack());
+            }
+        }
+    }
+
+    // Tests of various files that can cause out of memory errors
+    public void testParsingOOMUnbounded() throws Exception {
+        file = File.createTempFile("oom", ".jar");
+        for (final String testFileName : SegmentTest.OOM_FILE_NAMES) {
+            try (InputStream is = Segment.class.getResourceAsStream("/org/apache/commons/compress/pack/" + testFileName);
+                    JarOutputStream out = new JarOutputStream(new ByteArrayOutputStream())) {
+                SegmentTest.assertUnpackFails(testFileName, () -> new Archive(is, out).unpack());
+            }
+        }
+    }
 
     public void testRemovePackFile() throws Exception {
         File original = new File(Archive.class.getResource(

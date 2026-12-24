@@ -18,7 +18,13 @@
  */
 package org.apache.commons.compress.compressors.pack200;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -28,10 +34,79 @@ import org.apache.commons.compress.AbstractTestCase;
 import org.apache.commons.compress.archivers.ArchiveEntry;
 import org.apache.commons.compress.archivers.ArchiveInputStream;
 import org.apache.commons.compress.archivers.ArchiveStreamFactory;
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.apache.commons.compress.utils.IOUtils;
+import org.apache.commons.io.input.CloseShieldInputStream;
 import org.junit.jupiter.api.Test;
 
 public final class Pack200UtilsTest extends AbstractTestCase {
+
+    private long parseEntry(final InputStream is) throws IOException {
+        try (ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                Pack200CompressorInputStream p = new Pack200CompressorInputStream(is)) {
+            return IOUtils.copy(p, bos);
+        }
+    }
+
+    /**
+     * Tests https://issues.apache.org/jira/browse/COMPRESS-675
+     *
+     * Put 2 pack files inside an archive and then try to unpack them.
+     * @throws Exception Test failure.
+     */
+    @Test
+    public void testCompress675() throws Exception {
+        // put 2 pack files inside an archive and then try to unpack them.
+        final File pack = getFile("bla.pack");
+        final File archiveFile = File.createTempFile("COMPRESS-675", ".tar", dir);
+        final long expectedCount;
+        try (ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                Pack200CompressorInputStream inputStream = new Pack200CompressorInputStream(new FileInputStream(pack))) {
+            IOUtils.copy(inputStream, bos);
+            expectedCount = bos.size() * 2;
+        }
+        try (OutputStream os = new FileOutputStream(archiveFile);
+                TarArchiveOutputStream taos = new TarArchiveOutputStream(os)) {
+            final TarArchiveEntry ae = new TarArchiveEntry(pack, "./bla.pack");
+            taos.putArchiveEntry(ae);
+            try (FileInputStream in = new FileInputStream(pack)) {
+                IOUtils.copy(in, taos);
+            }
+            taos.closeArchiveEntry();
+            final TarArchiveEntry ae2 = new TarArchiveEntry(pack, "./bla2.pack");
+            taos.putArchiveEntry(ae2);
+            try (FileInputStream in = new FileInputStream(pack)) {
+                IOUtils.copy(in, taos);
+            }
+            taos.closeArchiveEntry();
+            taos.finish();
+            taos.flush();
+        }
+        // The underlying ChannelInputStream is what causes the problem
+        // FileInputStream doesn't show the bug
+        //
+        // If you use a zip archive instead of a tar archive you
+        // get a different number of bytes read, but still not the expected
+        try (InputStream is = new FileInputStream(archiveFile);
+                TarArchiveInputStream in = new TarArchiveInputStream(is)) {
+            ArchiveEntry entry = in.getNextEntry();
+            int entries = 0;
+            long count = 0;
+            while (entry != null) {
+                if (in.canReadEntryData(entry)) {
+                    @SuppressWarnings("resource")
+                    final CloseShieldInputStream wrap = CloseShieldInputStream.wrap(in);
+                    count += parseEntry(wrap);
+                    entries++;
+                }
+                entry = in.getNextEntry();
+            }
+            assertEquals(2, entries);
+            assertEquals(expectedCount, count);
+        }
+    }
 
     @Test
     public void testNormalize() throws Throwable {
