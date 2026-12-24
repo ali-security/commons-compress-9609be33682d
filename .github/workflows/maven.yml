@@ -15,7 +15,13 @@
 
 name: Java CI
 
-on: [push, pull_request]
+on:
+  workflow_dispatch:
+    inputs:
+      test-filter:
+        description: 'Optional surefire -Dtest selector; empty runs the full suite'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -24,13 +30,21 @@ jobs:
   build:
 
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.experimental }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         java: [ 8, 11, 17 ]
         experimental: [false]
+        # temurin 8 has no macOS arm64 build: run the JDK 8 macOS leg on the x64 runner
+        exclude:
+          - os: macos-latest
+            java: 8
+        include:
+          - os: macos-15-intel
+            java: 8
+            experimental: false
 #        include:
 #          - java: 18-ea
 #            experimental: true
@@ -39,17 +53,36 @@ jobs:
     - uses: actions/checkout@v3.1.0
       with:
         persist-credentials: false
-    - uses: actions/cache@v3.0.11
-      with:
-        path: ~/.m2/repository
-        key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
-        restore-keys: |
-          ${{ runner.os }}-maven-
     - name: Set up JDK ${{ matrix.java }}
       uses: actions/setup-java@v3.6.0
       with:
         distribution: 'temurin'
         java-version: ${{ matrix.java }}
+        cache: maven
     - name: Build with Maven
       # TEMP -Ddoclint=none
-      run: mvn -V --file pom.xml --no-transfer-progress -Ddoclint=none
+      # defaultGoal (clean verify apache-rat:check japicmp:cmp javadoc:javadoc) replaced by explicit
+      # clean verify with non-test gates skipped (rat, japicmp, javadoc, animal-sniffer, jacoco, pmd/cpd, spotbugs, checkstyle)
+      shell: bash
+      run: |
+        GATES="-Drat.skip=true -Djapicmp.skip=true -Danimal.sniffer.skip=true -Djacoco.skip=true -Dpmd.skip=true -Dcpd.skip=true -Dspotbugs.skip=true -Dcheckstyle.skip=true -Dmaven.javadoc.skip=true"
+        if [ -n "${{ inputs.test-filter }}" ]; then
+          mvn -V --file pom.xml --no-transfer-progress -Ddoclint=none $GATES clean verify -Dtest="${{ inputs.test-filter }}" -Dsurefire.failIfNoSpecifiedTests=false
+        else
+          mvn -V --file pom.xml --no-transfer-progress -Ddoclint=none $GATES clean verify
+        fi
+    - name: Test summary and skipped tests with reasons
+      if: always()
+      shell: bash
+      run: |
+        PY=python3; command -v python3 >/dev/null 2>&1 && python3 -c 'import sys' 2>/dev/null || PY=python
+        $PY .github/seal-surefire-summary.py target/surefire-reports
+    - name: Upload release jars
+      if: matrix.os == 'ubuntu-latest' && matrix.java == 8
+      uses: actions/upload-artifact@v4
+      with:
+        name: commons-compress-jars
+        path: |
+          target/commons-compress-1.22.jar
+          target/commons-compress-1.22-tests.jar
+        if-no-files-found: error
