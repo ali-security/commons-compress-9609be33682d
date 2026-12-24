@@ -34,7 +34,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.zip.GZIPInputStream;
 
@@ -346,5 +348,24 @@ public class TarFileTest extends AbstractTestCase {
     @Test
     public void rejectsArchivesWithNegativeSizes() throws Exception {
         assertThrows(IOException.class, () -> new TarFile(getFile("COMPRESS-569.tar")));
+    }
+
+    @Test
+    public void rejectsArchivesWithInvalidPaxTimeHeaders() throws IOException {
+        final String[] headerNames = { "LIBARCHIVE.creationtime", "atime", "mtime", "ctime" };
+        for (final String headerName : headerNames) {
+            final ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try (final TarArchiveOutputStream tos = new TarArchiveOutputStream(bos)) {
+                final TarArchiveEntry entry = new TarArchiveEntry("test.txt");
+                final Map<String, String> paxHeaders = new HashMap<>();
+                paxHeaders.put(headerName, "9e9999999");
+                tos.writePaxHeaders(entry, entry.getName(), paxHeaders);
+                tos.putArchiveEntry(entry);
+                tos.closeArchiveEntry();
+            }
+            final byte[] data = bos.toByteArray();
+            final IOException ex = assertThrows(IOException.class, () -> new TarFile(data));
+            assertTrue(ex.getMessage().startsWith("Corrupted PAX header. Time field value is invalid"));
+        }
     }
 }
