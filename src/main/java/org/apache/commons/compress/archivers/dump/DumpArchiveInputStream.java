@@ -23,9 +23,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Queue;
+import java.util.Set;
 import java.util.Stack;
 
 import org.apache.commons.compress.archivers.ArchiveException;
@@ -351,6 +353,9 @@ public class DumpArchiveInputStream extends ArchiveInputStream {
                     i += reclen) {
                 final int ino = DumpArchiveUtil.convert32(blockBuffer, i);
                 reclen = DumpArchiveUtil.convert16(blockBuffer, i + 4);
+                if (reclen == 0) {
+                    throw new DumpArchiveException("reclen cannot be 0");
+                }
 
                 final byte type = blockBuffer[i + 6];
 
@@ -373,15 +378,16 @@ public class DumpArchiveInputStream extends ArchiveInputStream {
                 names.put(ino, d);
 
                 // check whether this allows us to fill anything in the pending list.
-                pending.forEach((k, v) -> {
+                for (final Map.Entry<Integer, DumpArchiveEntry> mapEntry : pending.entrySet()) {
+                    final DumpArchiveEntry v = mapEntry.getValue();
                     final String path = getPath(v);
 
                     if (path != null) {
                         v.setName(path);
-                        v.setSimpleName(names.get(k).getName());
+                        v.setSimpleName(names.get(mapEntry.getKey()).getName());
                         queue.add(v);
                     }
-                });
+                }
 
                 // remove anything that we found. (We can't do it earlier
                 // because of concurrent modification exceptions.)
@@ -405,11 +411,14 @@ public class DumpArchiveInputStream extends ArchiveInputStream {
      *
      * @param entry
      * @return  full path for specified archive entry, or null if there's a gap.
+     * @throws DumpArchiveException Infinite loop detected in directory entries.
      */
-    private String getPath(final DumpArchiveEntry entry) {
+    private String getPath(final DumpArchiveEntry entry) throws DumpArchiveException {
         // build the stack of elements. It's possible that we're
         // still missing an intermediate value and if so we
         final Stack<String> elements = new Stack<>();
+        // INO entries are unsigned (uint32_t)
+        final Set<Integer> visited = new HashSet<>();
         Dirent dirent = null;
 
         for (int i = entry.getIno();; i = dirent.getParentIno()) {
@@ -418,7 +427,12 @@ public class DumpArchiveInputStream extends ArchiveInputStream {
                 break;
             }
 
+            if (visited.contains(i)) {
+                throw new DumpArchiveException("Duplicate node " + i);
+            }
+
             dirent = names.get(i);
+            visited.add(i);
             elements.push(dirent.getName());
 
             if (dirent.getIno() == dirent.getParentIno()) {

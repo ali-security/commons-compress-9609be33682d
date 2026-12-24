@@ -19,6 +19,10 @@
 package org.apache.commons.compress.archivers.dump;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.IOException;
 
 import org.junit.jupiter.api.Test;
 
@@ -47,5 +51,20 @@ public class DumpArchiveUtilTest {
                      DumpArchiveUtil.convert16(new byte[] {
                              (byte) 0xCD, (byte) 0xAB
                          }, 0));
+    }
+
+    @Test
+    public void testDecodeInvalidArguments() {
+        assertThrows(IOException.class, () -> DumpArchiveUtil.decode(null, new byte[10], 10, -1));
+    }
+
+    @Test
+    public void testVerifyNullArgument() {
+        assertFalse(DumpArchiveUtil.verify(null));
+    }
+
+    @Test
+    public void testVerifyNoMagic() {
+        assertFalse(DumpArchiveUtil.verify(new byte[32]));
     }
 }
